@@ -363,3 +363,37 @@ BackendPilot AI can now combine the outputs of its repository analysis modules i
 The Unified System Model provides a central representation of repository files, functions, classes, API endpoints, infrastructure resources and their relationships.
 
 This establishes the foundation for upcoming features such as architecture exploration, repository-aware search, AI-powered codebase understanding, execution flow exploration and impact analysis.
+
+## Phase 3 — Day 8: Analysis Pipeline Integration & System Model Persistence
+
+**Date:** December 20, 2026
+
+### Completed
+
+* Reviewed the existing codebase and fixed analysis issues found in review:
+  * Endpoint extraction now parses route decorators with `ast`, so paths are correct when decorators carry extra arguments such as `response_model=`.
+  * Direct function calls are now detected and resolved through import statements instead of by function name alone.
+* Hardened the upload workflow:
+  * Unsafe or corrupt ZIP files now return a clear 400 error instead of a misleading 404 or 500.
+  * Added a repository root resolver that handles ZIP wrapper folders, and stored `extracted_path` on the repository record.
+  * Extraction now streams files to disk and runs off the event loop.
+  * Malformed repository IDs now return 404 instead of 500.
+* Built the analysis pipeline service that runs the existing analyzers in sequence as a background task, with atomic start protection, stale-run recovery and clean failure handling.
+* Added MongoDB persistence for the Unified System Model across three collections (`system_models`, `system_nodes`, `system_relationships`), with indexes, model versioning, retention of the latest 3 versions, and cleanup when a repository is deleted.
+* Extended repository statuses with `analyzing`, `analyzed` and `analysis_failed`, plus analysis error and timing fields.
+* Added analysis APIs: start analysis, analysis status and errors, analysis summary, and full System Model retrieval.
+* Verified upload, extraction and analysis end to end on the sample `lvs-project`: the analysis completes, the model is persisted and versioned, and the summary reports Python, FastAPI and Celery with 14 files and 31 nodes.
+* Verified error handling and ownership isolation (not-extracted, in-progress, stale reclaim, failed analysis keeping the previous model, cross-user access) in automated checks against a mock database.
+
+### Open Issue
+
+* On Windows, import, call and resource-access relationships are missing from the stored model. Only contains, exposes and handled_by relationships are created.
+* Root cause identified and reproduced: file discovery returns backslash paths on Windows, which do not match the forward-slash IDs used elsewhere in the System Model builder. The fix is to return POSIX-style paths from discovery. It has been applied in the codebase and verified in simulation, but is not yet confirmed on the running server.
+
+### Result
+
+BackendPilot AI can now run repository analysis from the API and store the resulting System Model in MongoDB, with status tracking and retrieval endpoints. Phase 3 will be marked complete once the relationship fix is confirmed on a fresh analysis.
+
+### Next
+
+Confirm the path fix, then Phase 4 — System Exploration APIs.
