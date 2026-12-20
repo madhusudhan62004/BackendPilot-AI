@@ -89,7 +89,7 @@ def build_system_model(
                 entity = extract_file_entity(parsed_file)
                 parsed_files.append(parsed_file)
 
-            except (SyntaxError, UnicodeDecodeError):
+            except (SyntaxError, UnicodeDecodeError, ValueError, RecursionError):
                 # Keep the file in the model even if parsing fails.
                 pass
 

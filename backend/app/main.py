@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-
+from app.analysis.router import router as analysis_router
 from app.core.config import settings
 from app.core.database import database
 from app.auth.router import router as auth_router
@@ -13,6 +13,7 @@ app = FastAPI(
 app.include_router(auth_router)
 app.include_router(projects_router)
 app.include_router(repositories_router)
+app.include_router(analysis_router)
 @app.get("/")
 async def root():
     return {

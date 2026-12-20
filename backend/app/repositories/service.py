@@ -1,8 +1,14 @@
 from datetime import datetime, timezone
 from bson import ObjectId
 from pathlib import Path
-from app.analysis.extractor import extract_repository
 from app.projects.service import get_user_project
+from app.system_model.dao import delete_models_for_repository
+import asyncio
+from app.analysis.extractor import (
+    InvalidRepositoryArchive,
+    extract_repository,
+    resolve_repository_root,
+)
 from app.repositories.dao import (
     create_repository,
     delete_repository,
@@ -52,7 +58,8 @@ async def get_user_repository(
     owner_id: str,
 ) -> dict:
     repository = await get_repository_by_id(repository_id)
-
+    if not ObjectId.is_valid(repository_id):
+        raise ValueError("Repository not found")
     if not repository:
         raise ValueError("Repository not found")
 
@@ -78,6 +85,8 @@ async def delete_user_repository(
 
     if not deleted:
         raise ValueError("Repository not found")
+    
+    await delete_models_for_repository(str(repository["_id"]))
 
     storage_path = repository.get("storage_path")
 
@@ -122,29 +131,38 @@ async def save_repository_file(
             },
         )
 
-        # Extract repository
-        extract_repository(
+        # Extraction is blocking file I/O, so keep it off the event loop
+        extracted_dir = await asyncio.to_thread(
+            extract_repository,
             str(file_path),
             str(extract_path),
         )
 
-        # Mark extraction as successful
+        # The folder that actually contains the repository's code
+        repository_root = resolve_repository_root(str(extracted_dir))
+
         await update_repository(
             repository_id,
             {
                 "status": "extracted",
+                "extracted_path": str(repository_root),
+                "error": None,
                 "updated_at": datetime.now(timezone.utc),
             },
         )
-        updated_repository = await get_repository_by_id(repository_id)
-        print("STATUS AFTER EXTRACTION:", updated_repository["status"])
 
-    except Exception:
-        # Mark extraction as failed
+    except Exception as exc:
+        message = (
+            str(exc)
+            if isinstance(exc, InvalidRepositoryArchive)
+            else "Repository extraction failed"
+        )
+
         await update_repository(
             repository_id,
             {
                 "status": "failed",
+                "error": message,
                 "updated_at": datetime.now(timezone.utc),
             },
         )

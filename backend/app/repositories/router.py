@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from app.auth.dependencies import get_current_user_id
 from app.repositories.schemas import RepositoryResponse
+from app.analysis.extractor import InvalidRepositoryArchive
 from app.repositories.service import (
     create_new_repository,
     delete_user_repository,
@@ -23,6 +24,7 @@ def repository_to_response(repository: dict) -> dict:
         "source_type": repository["source_type"],
         "source_url": repository.get("source_url"),
         "status": repository["status"],
+        "error": repository.get("error"),
         "created_at": repository["created_at"],
     }
 
@@ -69,6 +71,11 @@ async def upload_repository(
             user_id,
         )
 
+    except InvalidRepositoryArchive as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

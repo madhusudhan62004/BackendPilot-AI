@@ -1,7 +1,7 @@
 from bson import ObjectId
 
 from app.core.database import database
-
+from pymongo import ReturnDocument
 
 repository_collection = database["repositories"]
 
@@ -45,3 +45,22 @@ async def update_repository(
     )
 
     return await get_repository_by_id(repository_id)
+
+async def update_repository_if_status(
+    repository_id: str,
+    allowed_statuses: list[str],
+    update_data: dict,
+) -> dict | None:
+    """Atomically update a repository only if its status is allowed.
+
+    Returns the updated document, or None when the status did not match
+    (used so two requests cannot start the same analysis twice).
+    """
+    return await repository_collection.find_one_and_update(
+        {
+            "_id": ObjectId(repository_id),
+            "status": {"$in": allowed_statuses},
+        },
+        {"$set": update_data},
+        return_document=ReturnDocument.AFTER,
+    )

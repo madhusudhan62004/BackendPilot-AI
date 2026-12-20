@@ -11,3 +11,4 @@ class RepositoryResponse(BaseModel):
     source_url: str | None
     status: str
     created_at: datetime
+    error: str | None = None

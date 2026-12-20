@@ -17,9 +17,7 @@ def extract_import_dependencies(
         module_parts = imported_module.split(".")
 
         # Try treating the final part as a symbol/function/class.
-        # Example:
-        # app.tasks.process_order_task
-        # -> app/tasks.py
+        # Example: app.tasks.process_order_task -> app/tasks.py
         module_parts_without_symbol = module_parts[:-1]
 
         possible_modules = [
@@ -59,56 +57,22 @@ def extract_import_dependencies(
 
     return dependencies
 
-def resolve_function_call(
-    call_name: str,
-    parsed_file: dict,
-    all_parsed_files: list[dict],
-) -> list[dict]:
-    relationships = []
 
-    # Ignore method calls where we don't have
-    # an imported symbol to resolve.
-    if "." in call_name:
-        object_name, method_name = call_name.rsplit(".", 1)
+def _find_module_file(module: str, all_parsed_files: list[dict]) -> dict | None:
+    """Find the parsed file for a dotted module path like app.services.vendor."""
+    relative = module.replace(".", "/")
 
-        for imported in parsed_file["imports"]:
-            imported_parts = imported.split(".")
+    for parsed in all_parsed_files:
+        path = Path(parsed["path"]).as_posix()
+        if path.endswith(f"/{relative}.py") or path.endswith(f"/{relative}/__init__.py"):
+            return parsed
 
-            if imported_parts[-1] != object_name:
-                continue
+    return None
 
-            imported_symbol = imported_parts[-1]
 
-            for target_file in all_parsed_files:
-                for function in target_file["functions"]:
-                    if function["name"] == imported_symbol:
-                        relationships.append(
-                            {
-                                "type": "function_call",
-                                "source_file": parsed_file["path"],
-                                "source_function": None,
-                                "target_file": target_file["path"],
-                                "target_function": imported_symbol,
-                                "call": call_name,
-                            }
-                        )
+def _defines_function(parsed_file: dict, name: str) -> bool:
+    return any(f["name"] == name for f in parsed_file["functions"])
 
-    else:
-        for target_file in all_parsed_files:
-            for function in target_file["functions"]:
-                if function["name"] == call_name:
-                    relationships.append(
-                        {
-                            "type": "function_call",
-                            "source_file": parsed_file["path"],
-                            "source_function": None,
-                            "target_file": target_file["path"],
-                            "target_function": call_name,
-                            "call": call_name,
-                        }
-                    )
-
-    return relationships
 
 def extract_function_relationships(
     parsed_file: dict,
@@ -124,41 +88,54 @@ def extract_function_relationships(
         if len(parts) < 2:
             continue
 
-        symbol = parts[-1]
-        imported_symbols[symbol] = imported
+        imported_symbols[parts[-1]] = imported
 
     for function in parsed_file["functions"]:
         for call in function["calls"]:
             call_name = call["name"]
+            parts = call_name.split(".")
 
-            if "." not in call_name:
+            if len(parts) > 2:
                 continue
 
-            object_name, method_name = call_name.rsplit(".", 1)
+            head = parts[0]
+            target = None  # (parsed_file, function_name)
 
-            if object_name not in imported_symbols:
+            if head in imported_symbols:
+                full = imported_symbols[head]
+
+                # from app.x import func  ->  func(...) or func.delay(...)
+                module_file = _find_module_file(full.rsplit(".", 1)[0], all_parsed_files)
+                if module_file and _defines_function(module_file, head):
+                    target = (module_file, head)
+
+                # from app.pkg import module  ->  module.func(...)
+                elif len(parts) == 2:
+                    module_file = _find_module_file(full, all_parsed_files)
+                    if module_file and _defines_function(module_file, parts[1]):
+                        target = (module_file, parts[1])
+
+            # Call to a function defined in the same file
+            elif len(parts) == 1 and head != function["name"] and _defines_function(parsed_file, head):
+                target = (parsed_file, head)
+
+            if target is None:
                 continue
 
-            imported_module = imported_symbols[object_name]
-
-            for target_file in all_parsed_files:
-                for target_function in target_file["functions"]:
-                    if target_function["name"] != object_name:
-                        continue
-
-                    relationships.append(
-                        {
-                            "type": "function_call",
-                            "source_file": parsed_file["path"],
-                            "source_function": function["name"],
-                            "target_file": target_file["path"],
-                            "target_function": target_function["name"],
-                            "call": call_name,
-                            "line": call["line"],
-                        }
-                    )
+            relationships.append(
+                {
+                    "type": "function_call",
+                    "source_file": parsed_file["path"],
+                    "source_function": function["name"],
+                    "target_file": target[0]["path"],
+                    "target_function": target[1],
+                    "call": call_name,
+                    "line": call["line"],
+                }
+            )
 
     return relationships
+
 
 def extract_resource_relationships(
     parsed_file: dict,

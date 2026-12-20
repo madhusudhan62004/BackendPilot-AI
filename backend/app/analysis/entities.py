@@ -1,3 +1,4 @@
+import ast
 from pathlib import Path
 
 
@@ -32,45 +33,50 @@ def detect_entity_type(file_path: str) -> str | None:
 
     return None
 
+
+HTTP_METHODS = {"get", "post", "put", "delete", "patch", "options", "head"}
+
+
+def _parse_route_decorator(decorator: str) -> tuple[str, str] | None:
+    """Return (method, path) for decorators like @router.post("/x", ...)."""
+    try:
+        node = ast.parse(decorator, mode="eval").body
+    except SyntaxError:
+        return None
+
+    if not (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr.lower() in HTTP_METHODS
+    ):
+        return None
+
+    path_node = node.args[0] if node.args else None
+    if path_node is None:
+        for keyword in node.keywords:
+            if keyword.arg == "path":
+                path_node = keyword.value
+
+    if not (isinstance(path_node, ast.Constant) and isinstance(path_node.value, str)):
+        return None
+
+    return node.func.attr.upper(), path_node.value
+
+
 def extract_endpoints(parsed_file: dict) -> list[dict]:
     endpoints = []
 
     for function in parsed_file["functions"]:
         for decorator in function["decorators"]:
-            if not decorator.startswith("router."):
+            route = _parse_route_decorator(decorator)
+            if route is None:
                 continue
 
-            decorator_call = decorator[len("router."):]
-
-            if "(" not in decorator_call:
-                continue
-
-            method, remainder = decorator_call.split("(", 1)
-
-            path = remainder.rsplit(")", 1)[0].strip()
-
-            if (
-                len(path) >= 2
-                and path[0] in {"'", '"'}
-                and path[-1] == path[0]
-            ):
-                path = path[1:-1]
-
-            if method.lower() not in {
-                "get",
-                "post",
-                "put",
-                "delete",
-                "patch",
-                "options",
-                "head",
-            }:
-                continue
-
+            method, path = route
             endpoints.append(
                 {
                     "type": "endpoint",
-                    "method": method.upper(),
+                    "method": method,
                     "path": path,
                     "function": function["name"],
                     "file": parsed_file["path"],
@@ -78,6 +84,7 @@ def extract_endpoints(parsed_file: dict) -> list[dict]:
             )
 
     return endpoints
+
 
 def extract_file_entity(parsed_file: dict) -> dict | None:
     entity_type = detect_entity_type(parsed_file["path"])
@@ -101,7 +108,7 @@ def extract_file_entity(parsed_file: dict) -> dict | None:
 
     elif entity_type == "database":
         entity["imports"] = parsed_file["imports"]
-    
+
     elif entity_type == "task":
         entity["functions"] = [
             function["name"]

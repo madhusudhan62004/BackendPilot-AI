@@ -9,6 +9,7 @@ IGNORED_DIRECTORIES = {
     "venv",
     "dist",
     "build",
+    "__MACOSX",
 }
 
 
